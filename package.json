@@ -9,7 +9,6 @@
   },
   "dependencies": {
     "@azure/data-tables": "^13.3.1",
-    "@azure/functions": "^4.7.2",
-    "@sendgrid/mail": "^8.1.5"
+    "@azure/functions": "^4.7.2"
   }
 }

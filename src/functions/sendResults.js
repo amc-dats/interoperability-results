@@ -1,6 +1,7 @@
 const { app } = require("@azure/functions");
-const sgMail = require("@sendgrid/mail");
 const { renderResultsEmailHtml } = require("../lib/emailTemplate");
+
+const SMTP2GO_ENDPOINT = "https://api.smtp2go.com/v3/email/send";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -21,11 +22,11 @@ app.http("send-results", {
       return { status: 400, jsonBody: { ok: false, error: "Missing or invalid email address" } };
     }
 
-    const apiKey = process.env.SENDGRID_API_KEY;
-    const fromEmail = process.env.SENDGRID_FROM_EMAIL;
+    const apiKey = process.env.SMTP2GO_API_KEY;
+    const fromEmail = process.env.SMTP2GO_FROM_EMAIL;
     if (!apiKey || !fromEmail) {
       context.warn(
-        "send-results called but SendGrid is not configured (SENDGRID_API_KEY / SENDGRID_FROM_EMAIL app settings missing)",
+        "send-results called but SMTP2GO is not configured (SMTP2GO_API_KEY / SMTP2GO_FROM_EMAIL app settings missing)",
       );
       return {
         status: 503,
@@ -33,16 +34,29 @@ app.http("send-results", {
       };
     }
 
-    sgMail.setApiKey(apiKey);
     const html = renderResultsEmailHtml(resultsHtml);
 
     try {
-      await sgMail.send({
-        to: email,
-        from: fromEmail,
-        subject: "Your Interoperability Maturity Self-Assessment results",
-        html,
+      const response = await fetch(SMTP2GO_ENDPOINT, {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Accept: "application/json",
+          "X-Smtp2go-Api-Key": apiKey,
+        },
+        body: JSON.stringify({
+          sender: fromEmail,
+          to: [email],
+          subject: "Your Interoperability Maturity Self-Assessment results",
+          html_body: html,
+        }),
       });
+
+      const result = await response.json();
+      if (!response.ok || result?.data?.failed || result?.data?.failures?.length) {
+        context.error("SMTP2GO rejected the send request", result);
+        return { status: 500, jsonBody: { ok: false, error: "Failed to send email" } };
+      }
     } catch (err) {
       context.error("Failed to send results email", err);
       return { status: 500, jsonBody: { ok: false, error: "Failed to send email" } };
